@@ -17,7 +17,7 @@ public class TelephonyProperties {
     @Getter
     @Setter
     public static class LeadRegistry {
-        private String url = "http://34.221.40.211:8080/";
+        private String url = "";
         private String apiKeyHeader = "";
         private String apiKeyValue = "";
     }

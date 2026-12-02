@@ -1,98 +1,61 @@
-# FreeSWITCH Telephony System - Production Deployments
+# Telephony Service
 
-This repository contains the application source code, Dockerfiles, Helm charts, and CI/CD configurations for the FreeSWITCH telephony lead generation platform. The codebase supports multiple operational flows and deployment architectures across distinct Git branches.
+This branch contains the deployed greeting-only FreeSWITCH baseline for
+inbound SIP calls. FreeSWITCH answers the call and plays an audio prompt. The
+application services capture call metadata and use the hangup event to create
+a submission for the configured HTTP API.
 
----
+For the modular IVR and recording flow, use the
+[development branch](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/develop)
+or the [staging branch](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/staging).
 
-## 1. Branch Strategy and Directory Layout
+## How it works
 
-To support different deployment environments and call flows, this repository is organized into three main branches:
+1. A SIP provider or compatible client reaches the FreeSWITCH SIP profile.
+   The [public dialplan](freeswitch/conf/dialplan/public.xml) answers, plays the
+   packaged greeting, and connects the call to the event publisher using an
+   outbound Event Socket.
+2. The event publisher listens for the FreeSWITCH connection on TCP 8084. It
+   handles answer and hangup events and forwards the mapped JSON payload to
+   the internal lead service.
+3. The lead service audits events in PostgreSQL. An eligible hangup produces a
+   submission for the configured HTTP API. If the API URL is empty, the lead
+   service keeps the result in the database for inspection.
 
-| Branch | Infrastructure / Deployment | Call Flow Style | Key Features & Directories |
-|:---|:---|:---|:---|
-| **`freeswitch`** | Standalone AWS EC2 Instances | Missed-Call Ingest | Built using Docker Compose. Deploy files in `deploy/` include standalone EC2 configs, Dockerfiles, and compose files. **No Kubernetes dependencies**. |
-| **`freeswitch-kubernetes`** | Kubernetes Cluster (Kubespray) | Missed-Call Ingest | Built using Helm. Deploy files in `deploy/` contain K8s manifests, Helm charts, and ECR auth settings. Sourced with `greeting.wav` only. |
-| **`freeswitch-ivr-kubernetes`** | Kubernetes Cluster (Kubespray) | Multilingual IVR | Built using Helm. Sourced with the complete set of IVR prompt files under `deploy/freeswitch/audio/`. |
+## Repository layout
 
-### Directory Structure (Kubernetes Branches)
+| Path | Responsibility |
+| --- | --- |
+| [`freeswitch/`](freeswitch/) | FreeSWITCH image, SIP profile, dialplan, and greeting audio |
+| [`service/event-publisher/`](service/event-publisher/) | Outbound Event Socket listener and call event delivery |
+| [`service/lead-service/`](service/lead-service/) | Call event intake, persistence, and downstream JSON delivery |
 
-```
-.
-├── Jenkinsfile                 # Jenkins CI/CD declarative pipeline
-├── deploy/                     # Kubernetes deployment configurations (formerly infra/)
-│   ├── freeswitch/             # Raw FreeSWITCH Dockerfile, configmaps, and deployments
-│   ├── helm/                   # Helm packaging for the application stack
-│   │   └── telephony/          # Telephony Helm chart (Chart.yaml, values.yaml)
-│   └── postgres/               # Postgres database and pgAdmin deployment
-├── service/                    # Backend Spring Boot services source code
-│   ├── event-publisher/        # Spring Boot ESL event publisher (REST-based)
-│   └── lead-service/           # Spring Boot lead ingestion & call event logging service
-├── .gitignore                  # Git ignore rules for Java/Kubernetes
-└── README.md                   # This architecture guide
-```
+## Build and verify
 
----
+Run these commands from the repository root with JDK 17, Maven, and Docker.
 
-## 2. Runtime Flow and Architecture
-
-The sequence below details the call routing, event propagation, and ingestion pipeline inside the Kubernetes cluster:
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Twilio as Twilio Trunk
-    participant FS as FreeSWITCH Pod<br/>(Private Subnet via Proxy DNAT)
-    participant EP as Event-Publisher Pod<br/>(Spring Boot ESL)
-    participant LS as Lead-Service Pod<br/>(Spring Boot JVM)
-    participant DB as PostgreSQL Pod<br/>(Persistent PVC)
-    participant Registry as Lead Registry<br/>(External API)
-
-    Twilio->>FS: Inbound SIP INVITE & RTP Media (via Public Proxy DNAT)
-    Note over FS: Call processed (IVR options played/captured, hangup triggered)
-    FS->>EP: Event Outbound Socket Connection (ESL on Port 8084)
-    EP->>FS: Listen for CHANNEL_HANGUP & CHANNEL_HANGUP_COMPLETE
-    FS-->>EP: Emit call event data (START, ANSWER, HANGUP)
-    EP->>LS: POST /api/v1/call-events (REST)
-    LS->>DB: Save to call_event_log (ALL events) & telephony_call_lead_ingest_log (HANGUP only)
-    Note over LS: Check lead context allowlist (e.g. public/from-missed-call)
-    LS->>Registry: HTTP POST normalized lead to registry URL
-    Registry-->>LS: HTTP 200 / Status Response
-    LS->>DB: Update processing status (SENT/FAILED) and record timestamp
+```sh
+mvn -f service/event-publisher/pom.xml verify
+mvn -f service/lead-service/pom.xml verify
+docker build -t telephony-freeswitch:baseline freeswitch
+docker build -t telephony-event-publisher:baseline service/event-publisher
+docker build -t telephony-lead-service:baseline service/lead-service
 ```
 
-1. **FreeSWITCH Pod**: Listens on the host network for forwarded SIP/RTP traffic from the public proxy, plays the welcome greeting/IVR menus, and connects the ESL socket to Event-Publisher.
-2. **Event-Publisher**: Connects to the FreeSWITCH outbound socket, receives call events, and forwards them to Lead-Service via REST API (`POST /api/v1/call-events`). Includes retry logic for resilience.
-3. **Lead-Service**: Receives call events via REST, logs ALL events to the `call_event_log` table for audit trail, and creates leads from HANGUP events by saving to `telephony_call_lead_ingest_log` and posting to the external registry.
+The baseline uses the outbound Event Socket flow described here. Run the
+FreeSWITCH, publisher, and lead-service images from this branch together.
 
+## Runtime configuration
 
-## 3. Packaging and Deploying via Helm
+| Component | What to configure |
+| --- | --- |
+| FreeSWITCH | Set `EXTERNAL_IP` to the address reachable for SIP and RTP. Set `FREESWITCH_ESL_PASSWORD` for the local Event Socket and `EVENT_PUBLISHER_TARGET` to the reachable publisher address, for example `event-publisher:8084` on a shared container network. |
+| Event publisher | Set `LEAD_SERVICE_URL` to the internal lead-service base URL. Keep its TCP 8084 listener private. |
+| Lead service | Set `DB_URL`, `DB_USER`, and `DB_PASSWORD` for PostgreSQL. Set `LEAD_CONTEXT` to include `public` for the packaged dialplan. Set `LEAD_REGISTRY_URL` to the full JSON destination and provide `LEAD_REGISTRY_API_KEY_HEADER` and `LEAD_REGISTRY_API_KEY_VALUE` if the API requires them. |
 
-We package the entire telephony stack into a single Helm chart located at `deploy/helm/telephony`.
+Use a test SIP peer and a test API to check the greeting, the call's answer
+and hangup events, the audit record, and the final HTTP delivery. The two Java
+services expose `/actuator/health` on their internal HTTP port 8080.
 
-### Deploying the Helm Chart
-To deploy the chart using your custom values:
-```bash
-helm upgrade --install telephony ./deploy/helm/telephony \
-  --set global.registry="379220350808.dkr.ecr.ap-northeast-1.amazonaws.com" \
-  --set leadService.image.tag="latest" \
-  --set eventPublisher.image.tag="latest" \
-  --set freeswitch.image.tag="latest"
-```
-
----
-
-## 5. On-Premise Migration Roadmap
-
-To transition this telephony stack from AWS (EC2/EKS) to an on-premise hardware setup running Ubuntu 22.04 or 24.04:
-
-### 1. Cluster Bootstrapping (Kubespray)
-We will use **Kubespray** to deploy a standard, upstream Kubernetes cluster on physical nodes. Kubespray uses Ansible to automate:
-* Operating system package updates.
-* Container runtime installation (containerd).
-* Kubernetes system binaries setup (`kubelet`, `kubeadm`, `kubectl`).
-* Multi-node network configuration using the **Calico** CNI plugin.
-
-### 2. Load Balancing (MetalLB)
-Since on-premise environments do not have cloud load balancers, we configure **MetalLB** in Layer 2 mode inside the cluster.
-* Edit `values.yaml` to set `global.onPremise = true` and define your local subnet IP range in `metallb.ipRange`.
-* MetalLB will assign static physical IPs to your Kubernetes services from the pool to route external traffic into the cluster.
+[Telephony-Infrastructure](https://github.com/A5HW1NRA7AN/Telephony-Infrastructure)
+manages provisioning, runtime settings, and rollout for the selected branch.

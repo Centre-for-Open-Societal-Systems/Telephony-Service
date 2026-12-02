@@ -1,0 +1,26 @@
+<include>
+  <!--
+    Missed-call ingest call flow.
+
+    Twilio delivers the inbound leg into the sofia `external` profile, whose
+    context is `public`. The caller hears a single greeting, the call is handed
+    to event-publisher over an outbound ESL socket, and then hung up. The lead
+    is created from the resulting CHANNEL_HANGUP event.
+
+    There is no menu here, so the `ivr_lang` / `ivr_result` channel variables
+    are never set. Event-publisher defaults both to the empty string. See the
+    `freeswitch-ivr` branch for the multilingual variant that populates them.
+  -->
+
+  <context name="public">
+    <extension name="inbound_sip">
+      <condition field="destination_number" expression="^.*$">
+        <action application="answer"/>
+        <action application="log" data="INFO Incoming call from ${caller_id_number} to ${destination_number}"/>
+        <action application="playback" data="/usr/share/freeswitch/sounds/custom/greeting.wav"/>
+        <action application="socket" data="$${EVENT_PUBLISHER_TARGET} async full"/>
+        <action application="hangup"/>
+      </condition>
+    </extension>
+  </context>
+</include>

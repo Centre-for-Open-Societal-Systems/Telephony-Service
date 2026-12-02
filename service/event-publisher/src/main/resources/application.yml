@@ -1,6 +1,18 @@
 server:
   port: 8080
 
+# Required by the Kubernetes deployment, whose liveness and readiness probes
+# hit /actuator/health/{liveness,readiness} on this port.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
 spring:
   application:
     name: event-publisher
