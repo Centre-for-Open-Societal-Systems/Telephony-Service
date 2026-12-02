@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<document type="freeswitch/xml">
+  <!--
+    FreeSWITCH configuration for the telephony lead-generation stack.
+
+    This file is baked into the image (see ../Dockerfile). Everything that
+    varies by environment is read from the container environment via
+    X-PRE-PROCESS env-set, so the same image runs unchanged under Docker
+    Compose on EC2 and under Helm on Kubernetes.
+
+    Required environment variables:
+      EXTERNAL_IP             Public address advertised in SDP (proxy Elastic IP)
+      FREESWITCH_ESL_PASSWORD Event Socket password
+      ESL_LISTEN_IP           Private application interface for inbound ESL
+
+    The dialplan dispatches into shared Lua IVR routing. Service modules and
+    localized prompts live under /opt/telephony/ivr in the application image.
+  -->
+  <X-PRE-PROCESS cmd="env-set" data="EXTERNAL_IP=$EXTERNAL_IP"/>
+  <X-PRE-PROCESS cmd="env-set" data="FREESWITCH_ESL_PASSWORD=$FREESWITCH_ESL_PASSWORD"/>
+  <X-PRE-PROCESS cmd="env-set" data="ESL_LISTEN_IP=$ESL_LISTEN_IP"/>
+  <X-PRE-PROCESS cmd="set" data="domain=localhost"/>
+  <X-PRE-PROCESS cmd="set" data="console_loglevel=info"/>
+
+  <!-- CONFIGURATIONS SECTION -->
+  <section name="configuration" description="Various Configuration">
+
+    <!-- Console Logging -->
+    <configuration name="console.conf" description="Console Logger">
+      <mappings>
+        <map name="all" value="console,info,notice,warn,err,crit,alert"/>
+      </mappings>
+    </configuration>
+
+    <configuration name="acl.conf" description="Private event-socket clients">
+      <network-lists>
+        <list name="esl_clients" default="deny">
+          <node type="allow" cidr="127.0.0.0/8"/>
+          <node type="allow" cidr="10.0.0.0/8"/>
+          <node type="allow" cidr="172.16.0.0/12"/>
+          <node type="allow" cidr="192.168.0.0/16"/>
+        </list>
+      </network-lists>
+    </configuration>
+
+    <!-- Inbound observation only; never forward 8021 from a public proxy. -->
+    <configuration name="event_socket.conf" description="Event Socket Client">
+      <settings>
+        <param name="listen-ip" value="$${ESL_LISTEN_IP}"/>
+        <param name="listen-port" value="8021"/>
+        <param name="password" value="$${FREESWITCH_ESL_PASSWORD}"/>
+        <param name="apply-inbound-acl" value="esl_clients"/>
+      </settings>
+    </configuration>
+
+    <!-- Core Modules to Load -->
+    <configuration name="modules.conf" description="Modules">
+      <modules>
+        <load module="mod_console"/>
+        <load module="mod_logfile"/>
+        <load module="mod_commands"/>
+        <load module="mod_dptools"/>
+        <load module="mod_dialplan_xml"/>
+        <load module="mod_sofia"/>
+        <load module="mod_sndfile"/>
+        <load module="mod_shout"/>
+        <load module="mod_loopback"/>
+        <load module="mod_event_socket"/>
+        <load module="mod_lua"/>
+      </modules>
+    </configuration>
+
+    <!-- Logfile Logger -->
+    <configuration name="logfile.conf" description="File Logger">
+      <settings>
+        <param name="rotate-on-hup" value="true"/>
+      </settings>
+      <profiles>
+        <profile name="default">
+          <settings>
+            <param name="logfile" value="/var/log/freeswitch/freeswitch.log"/>
+            <param name="level" value="debug"/>
+          </settings>
+          <mappings>
+            <map name="all" value="debug,info,notice,warn,err,crit,alert"/>
+          </mappings>
+        </profile>
+      </profiles>
+    </configuration>
+
+    <!-- Sofia SIP Configuration -->
+    <configuration name="sofia.conf" description="Sofia SIP Endpoint">
+      <global_settings>
+        <param name="log-level" value="0"/>
+        <param name="tracelevel" value="0"/>
+      </global_settings>
+      <profiles>
+        <!-- External profile for provider SIP trunk ingress. -->
+        <profile name="external">
+          <settings>
+            <param name="NDLB-force-rport" value="true"/>
+            <param name="debug" value="0"/>
+            <param name="sip-trace" value="no"/>
+            <param name="context" value="public"/>
+            <param name="rfc2833-pt" value="101"/>
+            <param name="sip-port" value="5060"/>
+            <param name="dialplan" value="XML"/>
+            <param name="dtmf-duration" value="2000"/>
+            <param name="codec-prefs" value="PCMU,PCMA"/>
+            <param name="use-rtp-timer" value="true"/>
+            <param name="rtp-timer-name" value="soft"/>
+
+            <!-- Bind to the private IP of the host -->
+            <param name="rtp-ip" value="$${local_ip_v4}"/>
+            <param name="sip-ip" value="$${local_ip_v4}"/>
+
+            <!-- Advertise the public EIP of the proxy gateway -->
+            <param name="ext-rtp-ip" value="$${EXTERNAL_IP}"/>
+            <param name="ext-sip-ip" value="$${EXTERNAL_IP}"/>
+
+            <!-- Matches the RTP range the proxy host DNATs and the security
+                 groups permit (16384-32768). -->
+            <param name="rtp-start-port" value="16384"/>
+            <param name="rtp-end-port" value="32768"/>
+            <param name="rtp-timeout-sec" value="300"/>
+            <param name="rtp-hold-timeout-sec" value="1800"/>
+            <param name="challenge-realm" value="auto_to_local"/>
+          </settings>
+        </profile>
+      </profiles>
+    </configuration>
+  </section>
+
+  <!-- DIALPLAN SECTION -->
+  <section name="dialplan" description="Regex Routing Table">
+    <X-PRE-PROCESS cmd="include" data="dialplan/*.xml"/>
+  </section>
+
+  <!-- DIRECTORY SECTION -->
+  <section name="directory" description="User Directory">
+    <domain name="$${domain}">
+      <params>
+        <param name="dial-string" value="{presence_id=${dialed_user}@${dialed_domain}}${sofia_contact(${dialed_user}@${dialed_domain})}"/>
+      </params>
+    </domain>
+  </section>
+</document>

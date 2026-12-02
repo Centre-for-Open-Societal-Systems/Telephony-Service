@@ -1,66 +1,67 @@
-# FreeSWITCH Telephony Service
+# Telephony Service
 
-This repository contains the deployment blueprints, configurations, and application source code for the FreeSWITCH-based lead ingestion platform. The codebase supports standalone virtual machine orchestrations as well as cloud-native Kubernetes deployments.
+Telephony Service receives inbound SIP calls, runs interactive voice response
+(IVR) flows in FreeSWITCH, and delivers call outcomes and optional recordings to
+configured HTTP APIs. Call flows share language selection, menu handling, and
+recording utilities. Each service owns its prompts and call-specific behavior.
 
-To maintain modularity and isolation across different environments, all source code and deployment manifests reside in dedicated branches. The main branch serves strictly as a landing page and branch navigation index.
+Start with the [setup guide](SETUP.md) to bring up a private local instance,
+place a test call, and check the results in PostgreSQL.
 
----
+## How it works
 
-## Repository Branch Mapping
+1. **FreeSWITCH answers the call.** The SIP profile receives the call and RTP
+   media. The public dialplan starts the Lua IVR, which plays prompts, reads
+   keypad input, and invokes the selected service. An unselected call can be
+   captured for callback.
+2. **The event publisher captures call metadata.** It connects to FreeSWITCH
+   over the inbound Event Socket on TCP 8021, observes call events, and
+   forwards normalized JSON to the internal lead service. The publisher keeps
+   a local spool for events that have reached it and still need delivery.
+3. **The internal lead service audits and routes submissions.** It records
+   events and processing state in PostgreSQL, validates the final call outcome,
+   and sends metadata-only submissions to the configured JSON API.
+4. **Recordings use a separate upload path.** FreeSWITCH sends finalized WAV
+   files and metadata directly to the internal lead service. That service
+   relays multipart requests to the recording API. FreeSWITCH keeps its source
+   file until it receives a matching acceptance receipt. The downstream API
+   owns durable storage for accepted recordings.
 
-| Branch | Target Environment | Deployment Orchestration | Call Ingestion Type | Key Features |
-| :--- | :--- | :--- | :--- | :--- |
-| **[freeswitch](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch)** | Standalone AWS EC2 VM | Docker Compose | Missed-Call | Outbound ESL publisher routing call events directly to the Lead Service via REST API. |
-| **[freeswitch-kubernetes](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-kubernetes)** | Kubernetes Cluster (EKS/Kubespray) | Helm Chart | Missed-Call | Clustered FreeSWITCH StatefluSet deployments utilizing hostNetwork port mapping. |
-| **[freeswitch-ivr-kubernetes](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch-ivr-kubernetes)** | Kubernetes Cluster (EKS/Kubespray) | Helm Chart | Multilingual IVR | Extends the K8s missed-call stack to support interactive voice menus and DTMF capturing. |
+## Repository layout
 
----
+| Path | Responsibility |
+| --- | --- |
+| [`freeswitch/`](freeswitch/README.md) | SIP configuration, dialplan, IVR assets, and recording transfer |
+| [`freeswitch/ivr/shared/`](freeswitch/ivr/shared/) | Common prompt, menu, and recording utilities |
+| [`freeswitch/ivr/registry.lua`](freeswitch/ivr/registry.lua) | Keypad options and corresponding service modules |
+| [`freeswitch/ivr/services/`](freeswitch/ivr/services/) | Service-specific flows and language assets |
+| [`service/event-publisher/`](service/event-publisher/README.md) | Event Socket connection, call event mapping, and delivery |
+| [`service/lead-service/`](service/lead-service/README.md) | Intake APIs, validation, PostgreSQL migrations, and downstream delivery |
+| [`docs/`](docs/) | Runtime integration notes and downstream API contract |
 
-## Technical Architecture
+## Extend a call flow
 
-The following diagram illustrates the horizontal propagation of call signaling, event streams, and database transactions:
+Use the [service template](freeswitch/ivr/templates/service/) to start a module
+under `freeswitch/ivr/services/`. Implement its behavior and prompts, add its
+menu entry to the registry, and update [the asset manifest](freeswitch/ivr/assets.json).
+Coordinate any new submission type, validation rule, or destination with the
+lead-service and downstream contract. Test language and keypad selection,
+timeouts, caller hangups, and delivery for the new service.
 
-```mermaid
-flowchart LR
-    classDef comp fill:#2d2d30,stroke:#858585,stroke-width:1px,color:#ffffff;
-classDef database fill:#2d2d30,stroke:#4caf50,stroke-width:2px,color:#ffffff;
+## Development and release
 
-    SIP[Twilio SIP Trunk] -->|Signaling & Media| FS[FreeSWITCH Engine]:::comp
-    FS -->|Outbound ESL Connection| EP[ESL Event Publisher]:::comp
-    EP -->|REST HTTP POST| LS[Lead Service]:::comp
-    LS -->|JDBC SQL Write| DB[(PostgreSQL Database)]:::database
-    LS -->|REST HTTP POST| REG[External Lead Registry]:::comp
-```
+| Branch | Purpose |
+| --- | --- |
+| [`main`](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/main) | Project overview and organization sync |
+| [`develop`](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/develop) | Application development |
+| [`staging`](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/staging) | Integration and release validation |
+| [`freeswitch`](https://github.com/A5HW1NRA7AN/Telephony-Service/tree/freeswitch) | Deployed greeting-only baseline |
 
----
+Use the [setup guide](SETUP.md) for local builds, automated tests, and SIP
+smoke tests. Use the [API contract](docs/central-lead-api.md) when integrating
+a downstream receiver and the [runtime notes](docs/runtime-integration.md)
+when configuring a deployment.
 
-## Getting Started
-
-To explore, run, or deploy the telephony stacks, check out the specific branch matching your target environment:
-
-### 1. Standalone EC2 Deployment
-This setup is designed for running on a single virtual machine using Docker Compose.
-```bash
-git checkout freeswitch
-```
-Refer to the [freeswitch README](https://github.com/A5HW1NRA7AN/Telephony-Service/blob/freeswitch/README.md) for instructions on Terraform environment provisioning, dialplan configurations, and Docker Compose initialization.
-
----
-
-### 2. Kubernetes missed-call Deployment
-This setup is designed for scaling containerized deployments using Helm.
-```bash
-git checkout freeswitch-kubernetes
-```
-Refer to the [freeswitch-kubernetes README](https://github.com/A5HW1NRA7AN/Telephony-Service/blob/freeswitch-kubernetes/README.md) for EKS / Kubespray deployment guides, values.yaml configurations, and container build steps.
-
----
-
-### 3. Kubernetes Multilingual IVR Deployment
-This setup adds an interactive voice menu flow to the Kubernetes deployment.
-```bash
-git checkout freeswitch-ivr-kubernetes
-```
-Refer to the [freeswitch-ivr-kubernetes README](https://github.com/A5HW1NRA7AN/Telephony-Service/blob/freeswitch-ivr-kubernetes/README.md) for dialplan XML mapping, custom greeting wave files, and IVR menu configurations.
-
----
+[Telephony-Infrastructure](https://github.com/A5HW1NRA7AN/Telephony-Infrastructure)
+manages the application images at runtime, including networking, secrets,
+persistent volumes, and deployment automation.

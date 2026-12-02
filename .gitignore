@@ -20,23 +20,14 @@ buildNumber.properties
 *.swp
 *.swo
 
-# --- Terraform ---
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-!terraform.tfvars.example
-crash.log
-override.tf
-override.tf.json
-*_override.tf
-*_override.tf.json
-
 # --- Secrets ---
 *.pem
 *.key
 .env
+.env.*
+*.env
 !.env.example
+!.env.*.example
 
 # --- OS ---
 .DS_Store
@@ -49,3 +40,18 @@ Thumbs.db
 *.war
 *.log
 hs_err_pid*
+
+# --- Docker image exports ---
+*.tar
+
+# --- Telephony runtime data (never commit caller recordings or spool files) ---
+spool/
+recordings/
+
+# --- Local test environments and generated artifacts ---
+.runtime/
+local-ivr/
+
+# --- Python ---
+__pycache__/
+*.pyc
