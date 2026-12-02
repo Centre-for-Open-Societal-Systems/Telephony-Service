@@ -1,0 +1,44 @@
+server:
+  port: 8080
+
+# Required by the Kubernetes deployment, whose liveness and readiness probes
+# hit /actuator/health/{liveness,readiness} on this port.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+spring:
+  application:
+    name: event-publisher
+  task:
+    scheduling:
+      pool:
+        size: 2
+
+telephony:
+  esl:
+    host: ${FREESWITCH_ESL_HOST:127.0.0.1}
+    port: ${FREESWITCH_ESL_PORT:8021}
+    password: ${FREESWITCH_ESL_PASSWORD:}
+    connect-timeout-seconds: ${FREESWITCH_ESL_CONNECT_TIMEOUT_SECONDS:10}
+    reconnect-interval-ms: ${FREESWITCH_ESL_RECONNECT_INTERVAL_MS:10000}
+    read-timeout-seconds: ${FREESWITCH_ESL_READ_TIMEOUT_SECONDS:45}
+    context-allowlist: ${FREESWITCH_ESL_CONTEXTS:public}
+    spool-dir: ${ESL_SPOOL_DIR:spool}
+    spool-retry-interval-ms: ${ESL_SPOOL_RETRY_INTERVAL_MS:30000}
+  lead-service:
+    url: ${LEAD_SERVICE_URL:http://lead-service:8080}
+    max-retries: ${LEAD_SERVICE_MAX_RETRIES:3}
+    retry-delay-ms: ${LEAD_SERVICE_RETRY_DELAY_MS:1000}
+    dispatch-queue-capacity: ${LEAD_SERVICE_DISPATCH_QUEUE_CAPACITY:100}
+
+logging:
+  level:
+    root: INFO
+    com.telephony.event: DEBUG

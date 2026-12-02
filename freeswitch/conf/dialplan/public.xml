@@ -1,0 +1,15 @@
+<include>
+  <context name="public">
+    <!-- Internal ivr_* transfers must preserve the original DID and call state. -->
+    <extension name="inbound_sip">
+      <condition field="destination_number" expression="^(?!ivr_).*$">
+        <action application="lua" data="/opt/telephony/ivr/main.lua"/>
+      </condition>
+    </extension>
+    <extension name="grievance_recording_finished">
+      <condition field="destination_number" expression="^ivr_grievance_finish$">
+        <action application="lua" data="/opt/telephony/ivr/finalize_recording.lua"/>
+      </condition>
+    </extension>
+  </context>
+</include>

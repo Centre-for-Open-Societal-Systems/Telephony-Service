@@ -1,0 +1,90 @@
+{
+  "format": "mono PCM signed 16-bit WAV, 8000 Hz",
+  "required": [
+    {
+      "path": "shared/audio/language-select.wav",
+      "text": "Welcome to the Farmer Helpline. For English, press one.\nወደ አርሶ አደሮች የድጋፍ መስመር እንኳን ደህና መጡ። ለአማርኛ ሁለትን ይጫኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation 2OFEUkM6S7Q9jcEtNaak."
+    },
+    {
+      "path": "shared/audio/language-reminder.wav",
+      "text": "We didn’t get your selection. Please choose a language.\nምርጫዎ አልደረሰንም። እባክዎ ቋንቋዎን ይምረጡ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation ZcDCFPNgk140UdvqS3Fo."
+    },
+    {
+      "path": "shared/audio/language-goodbye.wav",
+      "text": "We couldn’t get your selection. Thank you for calling. Goodbye.\nምርጫዎ አልደረሰንም። ስለደወሉ እናመሰግናለን። ደህና ይሁኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation M312fFgckUWEynyLqvIi."
+    },
+    {
+      "path": "services/access-to-credit/audio/en/menu-option.wav",
+      "text": "For help accessing credit, press one.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation fc7Zuszs7XnoDbnu2Asd."
+    },
+    {
+      "path": "services/access-to-grievance/audio/en/menu-option.wav",
+      "text": "To submit a complaint, press two.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation 61nC5lVVFH5Nret9HRcW."
+    },
+    {
+      "path": "shared/audio/en/menu-reminder.wav",
+      "text": "We didn’t get your selection. Please choose a service.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation D2KIkuivNr5OqmaPaEbG."
+    },
+    {
+      "path": "shared/audio/en/goodbye.wav",
+      "text": "We couldn’t get your selection. Thank you for calling. Goodbye.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation yGeVguGWZjXkHggzW4pz."
+    },
+    {
+      "path": "services/access-to-credit/audio/en/acknowledgement.wav",
+      "text": "Thank you. We’ve received your request for credit assistance. Goodbye.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation D3l8P4zIps2uf3iZsI0m."
+    },
+    {
+      "path": "services/access-to-grievance/audio/en/introduction.wav",
+      "text": "Your message will be recorded. After the beep, please tell us about your complaint. When you’re done, press the hash key or hang up.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation RIPhSHjiBYyTtwCMBtmX."
+    },
+    {
+      "path": "services/access-to-grievance/audio/en/no-speech-warning.wav",
+      "text": "We couldn’t hear you. Please tell us about your complaint now.",
+      "source": "ElevenLabs Eleven v4, Bella. Generation pQdMpCIDM1qmtNPwhz7U."
+    },
+    {
+      "path": "services/access-to-credit/audio/am/menu-option.wav",
+      "text": "ለብድር አገልግሎት አንድን ይጫኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation aKeGWdVaiHhQ42yvW1ia."
+    },
+    {
+      "path": "services/access-to-grievance/audio/am/menu-option.wav",
+      "text": "ቅሬታ ለማቅረብ ሁለትን ይጫኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation o8Kd6pnBowfuEdJoOkwv."
+    },
+    {
+      "path": "shared/audio/am/menu-reminder.wav",
+      "text": "ምርጫዎ አልደረሰንም። እባክዎ አገልግሎት ይምረጡ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation gLoXQaVLC41VpNLQhMbr."
+    },
+    {
+      "path": "shared/audio/am/goodbye.wav",
+      "text": "ምርጫዎ አልደረሰንም። ስለደወሉ እናመሰግናለን። ደህና ይሁኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation Mi3OJixhA4eoFAutfs3z."
+    },
+    {
+      "path": "services/access-to-credit/audio/am/acknowledgement.wav",
+      "text": "እናመሰግናለን። የብድር ጥያቄዎን ተቀብለናል። ደህና ይሁኑ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation aZdJHiGytq3W4Gh6uHj5."
+    },
+    {
+      "path": "services/access-to-grievance/audio/am/introduction.wav",
+      "text": "መልእክትዎ ይቀረጻል። የምልክት ድምፅ ከሰሙ በኋላ እባክዎ ቅሬታዎን ይናገሩ። ሲጨርሱ የሃሽ ቁልፉን ይጫኑ ወይም ስልኩን ይዝጉ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation ADqJVHCKjRquBO1Gce3W."
+    },
+    {
+      "path": "services/access-to-grievance/audio/am/no-speech-warning.wav",
+      "text": "ድምፅዎን አልሰማንም። እባክዎ አሁን ቅሬታዎን ይናገሩ።",
+      "source": "ElevenLabs Eleven v4, Bella. Generation Bvu0IGk3VVLgeaboGOu1."
+    }
+  ]
+}
