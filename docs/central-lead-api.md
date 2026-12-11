@@ -51,6 +51,15 @@ behavior when a request must be replayed after a timeout.
 A grievance acceptance needs a successful HTTP response with
 `result.grievanceId`, `result.audio_url`, `result.audio_object_key`, and a
 positive `result.audio_size`. The central API owns durable audio storage.
+
+The OAN Grievance Service IVR webhook (`POST /v1/webhooks/ivr/grievances` behind
+APISIX, gateway key in the `apikey` header, consumer `oan-ivr-vendor`) is also
+accepted as `GRIEVANCE_REGISTRY_URL`. It ignores `Idempotency-Key` and
+deduplicates on the `external_ref_id` form field instead, which carries the same
+call UUID. Its acceptance is `{"status":"success","data":{...}}` with a
+`ticket_number` and either an `audio/*` entry with a positive `size_bytes` in
+`data.attachments` (a new case) or `created: false` (a replay of a case an
+earlier delivery of this call filed, with its audio).
 Telephony acknowledges FreeSWITCH after validating that receipt and committing
 its local delivery state. A failed request or missing receipt leaves the source
 recording in the spool for investigation and retry.

@@ -51,6 +51,9 @@ class LeadServiceIntegrationTest {
   private static volatile CountDownLatch entered, release;
   private static String centralUrl;
   private static String grievanceUrl;
+  // The OAN Grievance Service IVR webhook, as APISIX exposes it.
+  private static final String OAN_GRIEVANCE_PATH = "/v1/webhooks/ivr/grievances";
+  private static String oanGrievanceUrl;
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) throws Exception {
@@ -85,6 +88,12 @@ class LeadServiceIntegrationTest {
             receipt = "{\"result\":{\"grievanceId\":\"test-grievance\",\"audio_object_key\":\"test.wav\","
                 + "\"audio_url\":\"https://example.test/test.wav\",\"audio_size\":16044}}";
           }
+          if (OAN_GRIEVANCE_PATH.equals(exchange.getRequestURI().getPath())
+              && !invalidGrievanceReceipt.get()) {
+            receipt = "{\"status\":\"success\",\"data\":{\"ticket_number\":\"GRV-2026-000001\","
+                + "\"created\":true,\"attachments\":[{\"attachment\":\"GA-1\","
+                + "\"mime_type\":\"audio/wav\",\"size_bytes\":16044}]}}";
+          }
           byte[] reply = receipt.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().set("Content-Type", "application/json");
           exchange.sendResponseHeaders(status, reply.length);
@@ -93,10 +102,12 @@ class LeadServiceIntegrationTest {
         };
     central.createContext("/leads/v1/initiate", receive);
     central.createContext("/grievance/v1/create", receive);
+    central.createContext(OAN_GRIEVANCE_PATH, receive);
     central.start();
     String base = "http://127.0.0.1:" + central.getAddress().getPort();
     centralUrl = base + "/leads/v1/initiate";
     grievanceUrl = base + "/grievance/v1/create";
+    oanGrievanceUrl = base + OAN_GRIEVANCE_PATH;
     registry.add("spring.datasource.url", () -> URL);
     registry.add("spring.datasource.username", () -> USER);
     registry.add("spring.datasource.password", () -> PASSWORD);
@@ -181,10 +192,13 @@ class LeadServiceIntegrationTest {
     assertTrue(contentType.get().startsWith("multipart/form-data;"));
     var names = Pattern.compile("\\bname=\"([^\"]+)\"").matcher(body.get()).results()
         .map(m -> m.group(1)).toList();
-    assertEquals(List.of("phone_number", "country_code", "description", "timestamp", "file"), names);
+    assertEquals(
+        List.of("phone_number", "country_code", "description", "timestamp", "external_ref_id", "file"),
+        names);
     assertEquals("911000111", formValue("phone_number"));
     assertEquals("+251", formValue("country_code"));
     assertEquals(event.getTimestamp(), formValue("timestamp"));
+    assertEquals(event.getUniqueId(), formValue("external_ref_id"));
     assertEquals(event.getUniqueId(), idempotency.get());
     assertTrue(body.get().contains("RIFF"));
     assertTrue(formValue("description").contains("NO_SPEECH"));
@@ -221,6 +235,16 @@ class LeadServiceIntegrationTest {
     invalidGrievanceReceipt.set(false);
     assertEquals(200, upload(event, "test-secret").getStatusCode().value());
     assertEquals(event.getUniqueId(), idempotency.get());
+  }
+
+  @Test
+  void oanGrievanceWebhookReceiptCompletesTheRecording() throws Exception {
+    properties.getGrievanceRegistry().setUrl(oanGrievanceUrl);
+    var event = event("access-to-grievance");
+    assertEquals(200, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(OAN_GRIEVANCE_PATH, path.get());
+    assertEquals(event.getUniqueId(), formValue("external_ref_id"));
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
   }
 
   @Test
