@@ -17,10 +17,10 @@ The default of `CREDIT_RECORDING_ENABLED=false` plays the original
 acknowledgement and submits JSON. Enable recording once the central Leads API
 supports [multipart credit intake](../../../../docs/central-lead-api.md).
 
-Each language needs `menu-option.wav` and `acknowledgement.wav`. For recording,
-provide `introduction.wav` and `no-speech-warning.wav` in both `audio/en/`
-and `audio/am/`. Use the scripts in [the prompt manifest](../../assets.json)
-and the established Bella voice. Export each file as 8 kHz mono, 16-bit PCM WAV.
+The packaged prompts include `menu-option.wav`, `acknowledgement.wav`,
+`introduction.wav`, and `no-speech-warning.wav` in both `audio/en/` and
+`audio/am/`. The [prompt manifest](../../assets.json) lists their scripts and
+recording sources. Export replacement prompts as 8 kHz mono, 16-bit PCM WAV.
 Validate the full recording prompt set from the repository root:
 
 ```sh

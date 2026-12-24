@@ -66,7 +66,7 @@ Parts:
 }
 ```
 
-These recording fields are additional fields of the same metadata object, not a second metadata part. The path recording ID, metadata recording ID, and call UUID must match. `voiceStatus` is `SPEECH_DETECTED` or `NO_SPEECH`; `finishReason` is `DTMF`, `HANGUP`, or `SILENCE_TIMEOUT`. Speech classification is reported by the FreeSWITCH capture logic; the lead service does not infer speech from file size. A no-speech capture with valid audio is still a recorded grievance.
+Add these recording fields to the JSON metadata object. The path recording ID, metadata recording ID, and call UUID must match. `voiceStatus` is `SPEECH_DETECTED` or `NO_SPEECH`. `finishReason` is `DTMF`, `HANGUP`, or `SILENCE_TIMEOUT`. FreeSWITCH reports the speech classification. The lead service forwards valid `NO_SPEECH` audio for both credit and grievance submissions.
 
 The receiver checks the finalized RIFF/WAVE header, PCM format, file size, duration, and SHA-256 without loading audio into memory. Servlet multipart handling uses request-scoped disk files; this service does not maintain a durable audio directory. FreeSWITCH owns the persistent source spool and must retain it until the acknowledged response below.
 

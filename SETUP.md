@@ -201,10 +201,11 @@ Run the following calls using test numbers and audio.
 | Select the recording option, speak, then hang up | FreeSWITCH finalizes a WAV. The lead service receives call metadata and the recording uploader attempts delivery. |
 | Select the recording option and remain silent | FreeSWITCH plays the retry prompt, ends the call after the grace period, and finalizes a WAV tagged `NO_SPEECH`. |
 
-To exercise recorded credit calls, provide the four WAVs listed in
-[the credit service guide](freeswitch/ivr/services/access-to-credit/README.md).
-Set `CREDIT_RECORDING_ENABLED=true` in `.runtime/quickstart/local.env`, validate
-the prompts, then rebuild and recreate FreeSWITCH.
+The English and Amharic credit recording prompts are included in the checkout.
+To exercise recorded credit calls, set `CREDIT_RECORDING_ENABLED=true` in
+`.runtime/quickstart/local.env`, validate the prompts, then rebuild and recreate
+FreeSWITCH. See the [credit service guide](freeswitch/ivr/services/access-to-credit/README.md)
+for the prompt paths and call behavior.
 
 ```sh
 CREDIT_RECORDING_ENABLED=true python3 freeswitch/tools/validate_assets.py
@@ -224,7 +225,8 @@ SELECT event_type, service_id, ivr_language, audit_flag
 FROM call_event_log
 ORDER BY received_at DESC LIMIT 10;
 
-SELECT submission_type, processing_status, callback_reason, voice_status
+SELECT submission_type, processing_status, callback_reason, voice_status,
+       finish_reason, normalized_lead_payload->>'captureStatus' AS capture_status
 FROM telephony_call_lead_ingest_log
 ORDER BY created_at DESC LIMIT 10;
 SQL

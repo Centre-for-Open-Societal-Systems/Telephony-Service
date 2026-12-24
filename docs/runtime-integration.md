@@ -55,7 +55,7 @@ Configure on FreeSWITCH:
 - `RECORDING_AUDIO_THRESHOLD`: adjustable input-energy threshold, default 200.
   The existing `GRIEVANCE_AUDIO_THRESHOLD` setting remains the fallback.
 - `CREDIT_RECORDING_ENABLED`: defaults to `false` for the existing JSON credit
-  flow. Set to `true` after supplying the four credit recording prompts and
+  flow. Set to `true` after validating the four packaged credit recording prompts and
   confirming the central Leads API supports the multipart credit contract.
 - `TELEPHONY_IVR_ROOT`: packaged IVR root, default `/opt/telephony/ivr`.
 
@@ -125,8 +125,8 @@ separate operations; changing an image does not remove new schema columns.
    tests, Python uploader/asset tests, and PostgreSQL migration/integration tests.
 2. Build all three images. The FreeSWITCH image must contain `mod_lua` and its
    Python/curl runtime dependencies.
-3. Supply all approved bilingual audio listed in the asset manifest. Run the asset
-   validator; the runtime entrypoint refuses to accept calls with missing prompts.
+3. Validate the packaged bilingual prompts listed in the asset manifest. Run
+   the validator with the same feature flags planned for deployment.
 4. Confirm the JSON lead route and multipart grievance route accept the expected
    requests, deduplicate retries and handle general callbacks correctly. Before
    enabling credit recording, verify multipart credit acceptance and the four
@@ -136,8 +136,5 @@ separate operations; changing an image does not remove new schema columns.
 6. Interrupt central connectivity and restart containers. Confirm pending audio and
    events replay successfully and that no accepted submission is created twice.
 
-The approved voice assets, actual SIP interoperation, and central S3/routing work
-are production release gates, not properties proven by mocked local tests.
-The deployed `freeswitch` branch and the live AWS environment remain unchanged by
-development on `dev`. Keep `freeswitch-ivr` available until the required assets and
-functionality have been validated and infrastructure no longer depends on it.
+Before production rollout, verify SIP interoperability in staging and confirm
+that the deployed Leads API stores and routes the submissions as expected.

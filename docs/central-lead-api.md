@@ -24,11 +24,13 @@ token configured through `RECORDING_UPLOAD_TOKEN`.
 ## Recorded credit requests
 
 The multipart credit contract below is the proposed extension for the central
-Leads API. Verify it with the receiving team before enabling credit recording
-in the IVR (`CREDIT_RECORDING_ENABLED=true` on FreeSWITCH).
+Leads API. Local SIP tests verified delivery against a stub. Confirm that the
+deployed receiver accepts the multipart request and returns the stored-audio
+receipt before setting `CREDIT_RECORDING_ENABLED=true` on FreeSWITCH in a shared
+environment.
 
-The credit endpoint accepts JSON for requests without a completed recording
-and multipart for completed recordings. The call retains the existing
+Telephony sends JSON for requests without a completed recording and multipart
+for completed recordings to the same credit endpoint. The call retains the existing
 `CREDIT_REQUEST` and `access-to-credit` identities.
 
 | Multipart part | Value |
