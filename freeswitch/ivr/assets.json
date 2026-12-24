@@ -42,6 +42,18 @@
       "source": "ElevenLabs Eleven v4, Bella. Generation D3l8P4zIps2uf3iZsI0m."
     },
     {
+      "path": "services/access-to-credit/audio/en/introduction.wav",
+      "text": "Your message will be recorded. After the beep, please tell us why you need credit assistance. When you’re done, press the hash key or hang up.",
+      "requiredWhen": "CREDIT_RECORDING_ENABLED",
+      "source": "ElevenLabs Eleven v4, Bella. Generation vYnixvBF2QBaBFNKYqIY."
+    },
+    {
+      "path": "services/access-to-credit/audio/en/no-speech-warning.wav",
+      "text": "We couldn’t hear you. Please tell us why you need credit assistance.",
+      "requiredWhen": "CREDIT_RECORDING_ENABLED",
+      "source": "ElevenLabs Eleven v4, Bella. Generation vO4X0vzwL9pxLdpdz0g1."
+    },
+    {
       "path": "services/access-to-grievance/audio/en/introduction.wav",
       "text": "Your message will be recorded. After the beep, please tell us about your complaint. When you’re done, press the hash key or hang up.",
       "source": "ElevenLabs Eleven v4, Bella. Generation RIPhSHjiBYyTtwCMBtmX."
@@ -75,6 +87,18 @@
       "path": "services/access-to-credit/audio/am/acknowledgement.wav",
       "text": "እናመሰግናለን። የብድር ጥያቄዎን ተቀብለናል። ደህና ይሁኑ።",
       "source": "ElevenLabs Eleven v4, Bella. Generation aZdJHiGytq3W4Gh6uHj5."
+    },
+    {
+      "path": "services/access-to-credit/audio/am/introduction.wav",
+      "text": "መልእክትዎ ይቀረጻል። የምልክት ድምፅ ከሰሙ በኋላ እባክዎ ለምን ብድር እንደሚፈልጉ ይናገሩ። ሲጨርሱ የሃሽ ቁልፉን ይጫኑ ወይም ስልኩን ይዝጉ።",
+      "requiredWhen": "CREDIT_RECORDING_ENABLED",
+      "source": "ElevenLabs Eleven v4, Bella. Generation b8DNUnX2tucBjWwwhuWS."
+    },
+    {
+      "path": "services/access-to-credit/audio/am/no-speech-warning.wav",
+      "text": "ድምፅዎን አልሰማንም። እባክዎ ለምን ብድር እንደሚፈልጉ ይናገሩ።",
+      "requiredWhen": "CREDIT_RECORDING_ENABLED",
+      "source": "ElevenLabs Eleven v4, Bella. Generation rHuvmDIOJ8OTiSERfS8c."
     },
     {
       "path": "services/access-to-grievance/audio/am/introduction.wav",

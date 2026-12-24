@@ -18,6 +18,11 @@ The validator reports missing and invalid files. The image can be built while
 prompts are being prepared. Its entrypoint requires the complete prompt set
 before FreeSWITCH starts.
 
+Credit recording is controlled by `CREDIT_RECORDING_ENABLED` (default `false`).
+Assets with a `requiredWhen` field in the manifest are required when the named
+environment variable is set to `true`. To validate all credit recording prompts,
+run `CREDIT_RECORDING_ENABLED=true python3 freeswitch/tools/validate_assets.py`.
+
 ## Recording delivery
 
 On recording close, FreeSWITCH publishes a ready manifest alongside the WAV.

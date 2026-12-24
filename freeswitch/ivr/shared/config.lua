@@ -6,6 +6,7 @@ M.menu_attempts = 3 -- Initial prompt, then two reminders.
 M.initial_silence_ms = 5000
 M.final_silence_ms = 5000
 M.warning_grace_ms = 5000
+M.credit_recording_enabled = os.getenv("CREDIT_RECORDING_ENABLED") == "true"
 M.energy_threshold = tonumber(os.getenv("RECORDING_AUDIO_THRESHOLD"))
     or tonumber(os.getenv("GRIEVANCE_AUDIO_THRESHOLD")) or 200
 M.voice_confirmation_ms = 100

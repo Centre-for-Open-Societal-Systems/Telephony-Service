@@ -29,7 +29,7 @@ function prompts.play(call, path)
 end
 
 freeswitch = { consoleLog = function(_, message) error(message) end }
-local function simulate(keys, detections, hangup_on_prompt)
+local function simulate(keys, detections, hangup_on_prompt, record_start_failed)
     cleanup()
     local call = {
         vars = { uuid = uuid, destination_number = "+251711111111", caller_id_number = "+251911111111",
@@ -58,6 +58,7 @@ local function simulate(keys, detections, hangup_on_prompt)
             assert(self.beeped == "%(500,0,1000)")
             assert(self.vars.RECORD_READ_ONLY == "true")
             assert(args == scratch_path(".wav"))
+            if record_start_failed then return end
             local file = assert(io.open(args, "wb"))
             file:write("recording fixture")
             file:close()
@@ -91,6 +92,7 @@ local function simulate(keys, detections, hangup_on_prompt)
 end
 
 local function test()
+    config.credit_recording_enabled = false
     local credit = simulate({"2", "1"})
     assert(credit.vars.submission_type == "CREDIT_REQUEST")
     assert(credit.vars.ivr_lang == "AM")
@@ -98,6 +100,54 @@ local function test()
     assert(credit.menus[2]:find("access-to-credit/audio/am/menu-option.wav", 1, true))
     assert(credit.menus[2]:find("access-to-grievance/audio/am/menu-option.wav", 1, true))
     assert(not credit:ready())
+    assert(credit.vars.capture_status == "NOT_STARTED" and credit.vars.recording_id == nil)
+
+    config.credit_recording_enabled = true
+    local credit_audio = "services/access-to-credit/audio/"
+    local spoken_credit = simulate({"1", "1"}, {"false", "false"})
+    assert(spoken_credit.played[1] == credit_audio .. "en/introduction.wav")
+    assert(spoken_credit.vars.submission_type == "CREDIT_REQUEST")
+    assert(spoken_credit.vars.service_id == "access-to-credit")
+    assert(spoken_credit.vars.capture_status == "COMPLETE")
+    assert(spoken_credit.vars.recording_id == uuid)
+    assert(spoken_credit.vars.voice_status == "SPEECH_DETECTED")
+    assert(spoken_credit.vars.finish_reason == "SILENCE_TIMEOUT")
+    assert(spoken_credit.played_detectors[2]:match("249 0$"))
+
+    local silent_credit = simulate({"2", "1"}, {"true", "PROMPT_DONE", "true"})
+    assert(silent_credit.played[1] == credit_audio .. "am/introduction.wav")
+    assert(silent_credit.played_detectors[2]:find(credit_audio .. "am/no-speech-warning.wav", 1, true))
+    assert(silent_credit.played_detectors[1]:match("5000$") and silent_credit.played_detectors[3]:match("5000$"))
+    assert(silent_credit.vars.capture_status == "COMPLETE")
+    assert(silent_credit.vars.voice_status == "NO_SPEECH" and silent_credit.vars.finish_reason == "SILENCE_TIMEOUT")
+    local credit_ready = assert(io.open(scratch_path(".ready.json"), "rb"))
+    local credit_payload = credit_ready:read("*a")
+    credit_ready:close()
+    assert(credit_payload:find('"submissionType":"CREDIT_REQUEST"', 1, true))
+    assert(credit_payload:find('"serviceId":"access-to-credit"', 1, true))
+    assert(credit_payload:find('"ivrLanguage":"AM"', 1, true))
+
+    local credit_warning_barge = simulate({"1", "1"}, {"true", "false", "#"})
+    assert(credit_warning_barge.played_detectors[2]:find(credit_audio .. "en/no-speech-warning.wav", 1, true))
+    assert(credit_warning_barge.vars.capture_status == "COMPLETE")
+    assert(credit_warning_barge.vars.voice_status == "SPEECH_DETECTED")
+    assert(credit_warning_barge.vars.finish_reason == "DTMF")
+
+    local credit_hangup = simulate({"2", "1"}, {"false", "HANGUP"})
+    assert(credit_hangup.vars.capture_status == "COMPLETE")
+    assert(credit_hangup.vars.voice_status == "SPEECH_DETECTED")
+    assert(credit_hangup.vars.finish_reason == "HANGUP")
+
+    local credit_early = simulate({"1", "1"}, {}, credit_audio .. "en/introduction.wav")
+    assert(credit_early.vars.submission_type == "CREDIT_REQUEST")
+    assert(credit_early.vars.capture_status == "NOT_STARTED")
+    assert(credit_early.vars.recording_id == nil and credit_early.beeped == nil)
+
+    local credit_failed = simulate({"2", "1"}, {}, nil, true)
+    assert(credit_failed.vars.submission_type == "CREDIT_REQUEST")
+    assert(credit_failed.vars.capture_status == "FAILED")
+    assert(credit_failed.vars.capture_error == "RECORDING_START_FAILED")
+    assert(not io.open(scratch_path(".ready.json"), "rb"))
 
     local timeout = simulate({"", "", ""})
     assert(#timeout.menus == 3 and #timeout.played == 1)
@@ -153,4 +203,4 @@ end
 local success, error_message = xpcall(test, debug.traceback)
 cleanup()
 assert(success, error_message)
-print("10 Lua call-flow scenarios passed")
+print("16 Lua call-flow scenarios passed")

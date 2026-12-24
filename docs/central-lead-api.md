@@ -25,7 +25,7 @@ token configured through `RECORDING_UPLOAD_TOKEN`.
 
 The multipart credit contract below is the proposed extension for the central
 Leads API. Verify it with the receiving team before enabling credit recording
-in the IVR.
+in the IVR (`CREDIT_RECORDING_ENABLED=true` on FreeSWITCH).
 
 The credit endpoint accepts JSON for requests without a completed recording
 and multipart for completed recordings. The call retains the existing

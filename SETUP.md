@@ -145,6 +145,7 @@ services:
       EXTERNAL_IP: ${QUICKSTART_SIP_IP:?}
       FREESWITCH_ESL_PASSWORD: ${QUICKSTART_ESL_PASSWORD:?}
       RECORDING_UPLOAD_TOKEN: ${QUICKSTART_UPLOAD_TOKEN:?}
+      CREDIT_RECORDING_ENABLED: ${CREDIT_RECORDING_ENABLED:-false}
     ports:
       - "${QUICKSTART_SIP_IP:?}:5060:5060/udp"
       - "${QUICKSTART_SIP_IP:?}:16384-16447:16384-16447/udp"
@@ -199,6 +200,21 @@ Run the following calls using test numbers and audio.
 | Wait through the menu reminders without entering a digit, or hang up before selecting a service | The final call event records a callback reason for a valid caller number. |
 | Select the recording option, speak, then hang up | FreeSWITCH finalizes a WAV. The lead service receives call metadata and the recording uploader attempts delivery. |
 | Select the recording option and remain silent | FreeSWITCH plays the retry prompt, ends the call after the grace period, and finalizes a WAV tagged `NO_SPEECH`. |
+
+To exercise recorded credit calls, provide the four WAVs listed in
+[the credit service guide](freeswitch/ivr/services/access-to-credit/README.md).
+Set `CREDIT_RECORDING_ENABLED=true` in `.runtime/quickstart/local.env`, validate
+the prompts, then rebuild and recreate FreeSWITCH.
+
+```sh
+CREDIT_RECORDING_ENABLED=true python3 freeswitch/tools/validate_assets.py
+dc up -d --build freeswitch
+```
+
+Select credit after either language selection. Test speech followed by hangup,
+`#`, or five seconds of silence, and a silent call after the warning. Also
+hang up during the introduction to confirm JSON fallback. Use a local receiver
+or a staging Leads API that accepts the documented multipart credit contract.
 
 Inspect the latest audit and submission rows from the local database.
 

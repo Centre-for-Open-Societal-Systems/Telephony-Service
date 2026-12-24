@@ -2,6 +2,7 @@
 """Validate approved IVR prompts; report missing recordings instead of generating speech."""
 import argparse
 import json
+import os
 from pathlib import Path
 import wave
 
@@ -17,6 +18,9 @@ def inspect(root: Path) -> dict:
             continue
         seen.add(relative)
         if not path.is_file():
+            required_when = asset.get("requiredWhen")
+            if required_when and os.getenv(required_when) != "true":
+                continue
             missing.append({"path": relative, "text": asset["text"]})
             continue
         try:
