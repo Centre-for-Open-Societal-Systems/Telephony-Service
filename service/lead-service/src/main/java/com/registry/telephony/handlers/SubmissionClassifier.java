@@ -2,6 +2,7 @@ package com.registry.telephony.handlers;
 
 import com.registry.telephony.api.CallEventRequest;
 import com.registry.telephony.features.ServicePayloadMapper;
+import com.registry.telephony.features.ServicePayloadMapper.RecordingPolicy;
 import java.util.*;
 import org.springframework.stereotype.Component;
 
@@ -51,7 +52,7 @@ public class SubmissionClassifier {
       throw new IllegalArgumentException("Unknown captureStatus");
     checkLength(event.getCaptureError(), 4000, "captureError");
     var feature = feature(event);
-    if (!feature.requiresRecording()
+    if (feature.recordingPolicy() == RecordingPolicy.NONE
         && (event.getRecordingId() != null || event.getRecording() != null))
       throw new IllegalArgumentException("This service does not accept a recording");
     if (event.getSubmissionType() != null
@@ -62,7 +63,13 @@ public class SubmissionClassifier {
   }
 
   public boolean requiresRecording(CallEventRequest event) {
-    return feature(event).requiresRecording();
+    return recordingPolicy(event) == RecordingPolicy.REQUIRED;
+  }
+
+  public RecordingPolicy recordingPolicy(CallEventRequest event) {
+    if (event.getSchemaVersion() == null || event.getSchemaVersion() == 1)
+      return RecordingPolicy.NONE;
+    return feature(event).recordingPolicy();
   }
 
   public boolean unavailableCapture(CallEventRequest event) {

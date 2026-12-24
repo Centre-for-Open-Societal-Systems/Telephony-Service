@@ -52,18 +52,25 @@ Configure on FreeSWITCH:
 - `RECORDING_SPOOL_RETRY_SECONDS`: retry scan interval, default 30 seconds.
 - `RECORDING_UPLOAD_TIMEOUT_SECONDS`: total time allowed for one relay attempt, default 360 seconds.
   coordinate it with the central request timeout and the expected recording size.
-- `GRIEVANCE_AUDIO_THRESHOLD`: adjustable input-energy threshold, default 200.
+- `RECORDING_AUDIO_THRESHOLD`: adjustable input-energy threshold, default 200.
+  The existing `GRIEVANCE_AUDIO_THRESHOLD` setting remains the fallback.
+- `CREDIT_RECORDING_ENABLED`: defaults to `false` for the existing JSON credit
+  flow. Set to `true` after supplying the four credit recording prompts and
+  confirming the central Leads API supports the multipart credit contract.
 - `TELEPHONY_IVR_ROOT`: packaged IVR root, default `/opt/telephony/ivr`.
 
 The upload helper sends multipart `metadata` and `recording` parts to
 `PUT /api/v1/recordings/{recordingId}`, using `Authorization: Bearer <token>`.
-The internal service converts the upload to the Grievance API form and sends
-the WAV as `file` to `GRIEVANCE_REGISTRY_URL`. The central API owns audio storage.
+The internal service selects delivery by service ID. It sends grievances to
+`GRIEVANCE_REGISTRY_URL` and completed credit recordings to `LEAD_REGISTRY_URL`
+under the proposed credit contract in [central-lead-api.md](central-lead-api.md).
+Both routes send the WAV as `file`. The central API owns audio storage.
 
 Recordings become eligible for transfer only after their WAV has closed and a
 ready manifest has been written. Failed uploads remain in the source spool.
 The source is deleted only after a matching successful relay acknowledgement.
-`NO_SPEECH` is a valid recorded grievance, not permission to discard the audio.
+Completed silent credit and grievance recordings carry `NO_SPEECH` and are
+delivered with their WAV audio.
 Failed capture, interrupted files and rejected metadata require investigation;
 they must not be relabelled as successful silence.
 
@@ -94,9 +101,10 @@ disk and matching request/time limits in any reverse proxy; do not allow an
 unnoticed proxy default to reject every long upload. Restrict the endpoint to the
 application network in addition to bearer authentication.
 
-The outbound Grievance API caps audio at 10 MB. Telephony retains larger files
-and returns `413` to the uploader. The relay acknowledges a grievance after the
-central API returns a stored-audio receipt and Telephony commits that receipt.
+The outbound grievance intake caps audio at 10 MB, with the same proposed limit
+for credit. Telephony retains larger files and returns `413` to the uploader.
+The relay acknowledges a recording after the central API returns a
+service-specific stored-audio receipt and Telephony commits that receipt.
 Confirm the central API deduplicates retries by `Idempotency-Key`.
 
 ## Database migration
@@ -120,7 +128,9 @@ separate operations; changing an image does not remove new schema columns.
 3. Supply all approved bilingual audio listed in the asset manifest. Run the asset
    validator; the runtime entrypoint refuses to accept calls with missing prompts.
 4. Confirm the JSON lead route and multipart grievance route accept the expected
-   requests, deduplicate retries and handle general callbacks correctly.
+   requests, deduplicate retries and handle general callbacks correctly. Before
+   enabling credit recording, verify multipart credit acceptance and the four
+   new prompts with `CREDIT_RECORDING_ENABLED=true`.
 5. Make staging SIP calls for both languages; verify menus, callers/dialled numbers,
    long speech, quiet speech/background noise, initial silence, # and early hangup.
 6. Interrupt central connectivity and restart containers. Confirm pending audio and

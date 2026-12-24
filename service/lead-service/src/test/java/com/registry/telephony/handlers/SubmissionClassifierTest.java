@@ -3,6 +3,7 @@ package com.registry.telephony.handlers;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.registry.telephony.api.CallEventRequest;
+import com.registry.telephony.features.ServicePayloadMapper.RecordingPolicy;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,40 @@ class SubmissionClassifierTest {
     classifier.normalize(e);
     assertEquals("CREDIT_REQUEST", e.getSubmissionType());
     assertNull(e.getCallbackReason());
+    assertEquals(RecordingPolicy.OPTIONAL, classifier.recordingPolicy(e));
+    assertNull(e.getRecordingId());
+  }
+
+  @Test
+  void creditCompleteRecordingUsesTheCallIdEvenWithoutSpeech() {
+    var e = event("access-to-credit");
+    e.setCaptureStatus("COMPLETE");
+    e.setVoiceStatus("NO_SPEECH");
+    classifier.normalize(e);
+    assertEquals("CREDIT_REQUEST", e.getSubmissionType());
+    assertEquals(e.getUniqueId(), e.getRecordingId());
+    assertFalse(classifier.unavailableCapture(e));
+  }
+
+  @Test
+  void creditFailedCaptureKeepsTheRequestActionable() {
+    var e = event("access-to-credit");
+    e.setCaptureStatus("FAILED");
+    e.setRecordingId(e.getUniqueId());
+    classifier.normalize(e);
+    assertNull(e.getRecordingId());
+    assertFalse(classifier.unavailableCapture(e));
+  }
+
+  @Test
+  void creditRejectsContradictoryRecordingIdentity() {
+    var e = event("access-to-credit");
+    e.setCaptureStatus("COMPLETE");
+    e.setRecordingId(UUID.randomUUID().toString());
+    assertThrows(IllegalArgumentException.class, () -> classifier.normalize(e));
+    e.setRecordingId(e.getUniqueId());
+    e.setCaptureStatus("NOT_STARTED");
+    assertThrows(IllegalArgumentException.class, () -> classifier.normalize(e));
   }
 
   @Test
@@ -58,6 +93,7 @@ class SubmissionClassifierTest {
     classifier.normalize(e);
     assertEquals("CREDIT_REQUEST", e.getSubmissionType());
     assertEquals("access-to-credit", e.getServiceId());
+    assertEquals(RecordingPolicy.NONE, classifier.recordingPolicy(e));
   }
 
   @Test

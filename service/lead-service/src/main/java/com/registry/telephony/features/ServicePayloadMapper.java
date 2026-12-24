@@ -10,8 +10,14 @@ public interface ServicePayloadMapper {
 
   String submissionType();
 
-  default boolean requiresRecording() {
-    return false;
+  enum RecordingPolicy {
+    NONE,
+    OPTIONAL,
+    REQUIRED
+  }
+
+  default RecordingPolicy recordingPolicy() {
+    return RecordingPolicy.NONE;
   }
 
   default void normalize(CallEventRequest event) {}

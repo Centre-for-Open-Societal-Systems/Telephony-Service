@@ -1,7 +1,10 @@
 local config = require("shared.config")
 local context = require("shared.context")
 local json = require("shared.json")
+local prompts = require("shared.prompts")
 local M = {}
+local recording_realm = "recording"
+local finish_extension = "ivr_recording_finish"
 
 local function id(session)
     local value = session:getVariable("recording_id") or session:getVariable("uuid") or ""
@@ -51,7 +54,7 @@ end
 function M.finish(session, reason)
     session:setVariable("finish_reason", reason)
     M.checkpoint(session)
-    session:execute("clear_digit_action", "grievance")
+    session:execute("clear_digit_action", recording_realm)
     session:execute("stop_record_session", config.spool .. "/" .. id(session) .. ".wav")
     if session:getVariable("capture_status") == "RECORDING" then
         session:setVariable("capture_status", "FAILED")
@@ -73,7 +76,13 @@ local function detector(session, application, arguments, file_playback)
     error(application .. " returned without a detector result")
 end
 
-function M.run(session, warning_prompt)
+function M.run(session, introduction_prompt, warning_prompt)
+    session:setVariable("voice_status", "NO_SPEECH")
+    session:setVariable("capture_status", "NOT_STARTED")
+    if not prompts.play(session, introduction_prompt) then return end
+    session:execute("gentones", "%(500,0,1000)")
+    if not session:ready() then return end
+
     local uuid = session:getVariable("uuid")
     session:setVariable("recording_id", uuid)
     session:setVariable("finish_reason", "HANGUP")
@@ -88,8 +97,8 @@ function M.run(session, warning_prompt)
     session:setAutoHangup(false) -- A # transfer hands control to the finalizer.
     M.checkpoint(session)
     session:execute("flush_dtmf", "")
-    session:execute("bind_digit_action", "grievance,=#,api:uuid_transfer," .. uuid .. " ivr_grievance_finish XML public")
-    session:execute("digit_action_set_realm", "grievance")
+    session:execute("bind_digit_action", recording_realm .. ",=#,api:uuid_transfer," .. uuid .. " " .. finish_extension .. " XML public")
+    session:execute("digit_action_set_realm", recording_realm)
     session:execute("record_session", config.spool .. "/" .. uuid .. ".wav")
     if not session:ready() then return end
     local audio = io.open(config.spool .. "/" .. uuid .. ".wav", "rb")
@@ -130,7 +139,7 @@ function M.run(session, warning_prompt)
         session:setVariable("voice_status", "SPEECH_DETECTED")
         M.checkpoint(session)
         -- No total duration limit: only a five-second continuous pause, #, or
-        -- caller hangup ends a grievance once speech has been detected.
+        -- caller hangup ends the recording once speech has been detected.
         result = detector(session, "detect_silence", silence_args, false)
         if result == "interrupted" then return end
     end

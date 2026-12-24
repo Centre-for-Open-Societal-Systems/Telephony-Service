@@ -43,10 +43,12 @@ class LeadServiceIntegrationTest {
   private static final AtomicInteger requests = new AtomicInteger();
   private static final AtomicInteger responseStatus = new AtomicInteger(200);
   private static final AtomicBoolean invalidGrievanceReceipt = new AtomicBoolean();
+  private static final AtomicBoolean invalidCreditReceipt = new AtomicBoolean();
   private static final AtomicReference<String> body = new AtomicReference<>();
   private static final AtomicReference<String> path = new AtomicReference<>();
   private static final AtomicReference<String> contentType = new AtomicReference<>();
   private static final AtomicReference<String> idempotency = new AtomicReference<>();
+  private static final AtomicReference<String> apiKey = new AtomicReference<>();
   private static final Set<String> accepted = ConcurrentHashMap.newKeySet();
   private static volatile CountDownLatch entered, release;
   private static String centralUrl;
@@ -69,6 +71,7 @@ class LeadServiceIntegrationTest {
           contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
           String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
           idempotency.set(key);
+          apiKey.set(exchange.getRequestHeaders().getFirst("X-Test-Api-Key"));
           CountDownLatch waiting = entered, gate = release;
           if (waiting != null) waiting.countDown();
           if (gate != null)
@@ -84,6 +87,17 @@ class LeadServiceIntegrationTest {
               && !invalidGrievanceReceipt.get()) {
             receipt = "{\"result\":{\"grievanceId\":\"test-grievance\",\"audio_object_key\":\"test.wav\","
                 + "\"audio_url\":\"https://example.test/test.wav\",\"audio_size\":16044}}";
+          }
+          if ("/leads/v1/initiate".equals(exchange.getRequestURI().getPath())
+              && contentType.get().startsWith("multipart/form-data;")) {
+            if (invalidCreditReceipt.get()) {
+              receipt = "{\"result\":{\"leadId\":\"test-credit\"}}";
+            } else {
+              long size = new ObjectMapper().readTree(formValue("metadata"))
+                  .path("recording").path("sizeBytes").asLong();
+              receipt = "{\"result\":{\"leadId\":\"test-credit\",\"audio_object_key\":\"test.wav\","
+                  + "\"audio_url\":\"https://example.test/test.wav\",\"audio_size\":" + size + "}}";
+            }
           }
           byte[] reply = receipt.getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -127,15 +141,21 @@ class LeadServiceIntegrationTest {
     requests.set(0);
     responseStatus.set(200);
     invalidGrievanceReceipt.set(false);
+    invalidCreditReceipt.set(false);
     body.set(null);
     path.set(null);
     contentType.set(null);
     idempotency.set(null);
+    apiKey.set(null);
     accepted.clear();
     entered = null;
     release = null;
     properties.getLeadRegistry().setUrl(centralUrl);
+    properties.getLeadRegistry().setApiKeyHeader("");
+    properties.getLeadRegistry().setApiKeyValue("");
     properties.getGrievanceRegistry().setUrl(grievanceUrl);
+    properties.getGrievanceRegistry().setApiKeyHeader("");
+    properties.getGrievanceRegistry().setApiKeyValue("");
   }
 
   @AfterAll
@@ -170,6 +190,8 @@ class LeadServiceIntegrationTest {
 
   @Test
   void hangupThenUploadAndDuplicateProduceOneGrievance() throws Exception {
+    properties.getGrievanceRegistry().setApiKeyHeader("X-Test-Api-Key");
+    properties.getGrievanceRegistry().setApiKeyValue("test-api-key");
     var event = event("access-to-grievance");
     assertEquals(200, postEvent(event).getStatusCode().value());
     assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
@@ -186,10 +208,197 @@ class LeadServiceIntegrationTest {
     assertEquals("+251", formValue("country_code"));
     assertEquals(event.getTimestamp(), formValue("timestamp"));
     assertEquals(event.getUniqueId(), idempotency.get());
+    assertEquals("test-api-key", apiKey.get());
+    assertTrue(body.get().contains("filename=\"" + event.getUniqueId() + ".wav\""));
+    assertTrue(body.get().contains("Content-Type: audio/wav"));
     assertTrue(body.get().contains("RIFF"));
     assertTrue(formValue("description").contains("NO_SPEECH"));
     assertEquals(200, upload(event, "test-secret").getStatusCode().value());
     assertEquals(1, requests.get());
+  }
+
+  @Test
+  void recordingUploadWithoutARecordingServiceIsRejected() throws Exception {
+    var event = event("access-to-grievance");
+    event.setServiceId(null);
+    assertEquals(400, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(0, requests.get());
+    assertEquals(0, leads.count());
+  }
+
+  @Test
+  void creditHangupAndSilentRecordingProduceOneMultipartRequest() throws Exception {
+    properties.getLeadRegistry().setApiKeyHeader("X-Test-Api-Key");
+    properties.getLeadRegistry().setApiKeyValue("credit-test-key");
+    var event = creditRecording();
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
+    assertEquals(0, requests.get());
+
+    var result = upload(event, "test-secret");
+    assertEquals(200, result.getStatusCode().value(), result.getBody());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals("/leads/v1/initiate", path.get());
+    assertTrue(contentType.get().startsWith("multipart/form-data;"));
+    var names = Pattern.compile("\\bname=\"([^\"]+)\"").matcher(body.get()).results()
+        .map(m -> m.group(1)).toList();
+    assertEquals(List.of("metadata", "file"), names);
+    var metadata = json.readTree(formValue("metadata"));
+    assertEquals("CREDIT_REQUEST", metadata.path("submissionType").asText());
+    assertEquals("access-to-credit", metadata.path("serviceId").asText());
+    assertEquals(event.getCallerNumber(), metadata.path("phone_number").asText());
+    assertEquals(event.getUniqueId(), metadata.path("recordingId").asText());
+    assertEquals("NO_SPEECH", metadata.path("voiceStatus").asText());
+    assertEquals("SILENCE_TIMEOUT", metadata.path("finishReason").asText());
+    assertEquals(16044, metadata.path("recording").path("sizeBytes").asLong());
+    assertEquals(event.getUniqueId(), idempotency.get());
+    assertEquals("credit-test-key", apiKey.get());
+    assertTrue(body.get().contains("Content-Type: application/json"));
+    assertTrue(body.get().contains("Content-Type: audio/wav"));
+    assertTrue(body.get().contains("RIFF"));
+    assertEquals(200, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(1, requests.get());
+    assertEquals(1, leads.count());
+  }
+
+  @Test
+  void spokenCreditRecordingCanArriveBeforeHangup() throws Exception {
+    var event = creditRecording();
+    event.setVoiceStatus("SPEECH_DETECTED");
+    event.setFinishReason("DTMF");
+    var audio = WavRecordingValidatorTest.wav(1_120_000);
+    event.setRecording(WavRecordingValidatorTest.metadata(audio.length, 70.0));
+    assertEquals(200, upload(event, "test-secret", audio).getStatusCode().value());
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals("SPEECH_DETECTED", json.readTree(formValue("metadata")).path("voiceStatus").asText());
+    assertTrue(body.get().contains(new String(audio, StandardCharsets.ISO_8859_1)));
+    assertEquals(1, requests.get());
+    assertEquals(1, leads.count());
+  }
+
+  @Test
+  void creditRecordingRequiresStoredAudioReceiptAndRetainsRetryState() throws Exception {
+    var event = creditRecording();
+    responseStatus.set(500);
+    assertEquals(502, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
+    responseStatus.set(200);
+    invalidCreditReceipt.set(true);
+    assertEquals(502, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    invalidCreditReceipt.set(false);
+    assertEquals(200, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals(event.getUniqueId(), idempotency.get());
+    assertEquals(3, requests.get());
+  }
+
+  @Test
+  void creditCaptureFailureCanStillCreateOneJsonLead() throws Exception {
+    var event = creditRecording();
+    event.setCaptureStatus("FAILED");
+    event.setCaptureError("RECORDING_START_FAILED");
+    event.setRecording(null);
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    awaitSent(event.getUniqueId());
+    assertEquals("/leads/v1/initiate", path.get());
+    assertTrue(contentType.get().startsWith("application/json"));
+    var payload = json.readTree(body.get());
+    assertEquals("CREDIT_REQUEST", payload.path("submissionType").asText());
+    assertEquals("FAILED", payload.path("captureStatus").asText());
+    assertEquals("RECORDING_START_FAILED", payload.path("captureError").asText());
+    assertFalse(payload.has("recordingId"));
+    assertNull(row(event).getRecordingId());
+    assertTrue(events.findAll().stream().anyMatch(e ->
+        e.isActionable() && "CAPTURE_FAILED".equals(e.getAuditFlag())));
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void pendingCreditRecordingCanFallbackAfterConfirmedCaptureFailure() throws Exception {
+    var event = creditRecording();
+    event.setCaptureStatus("RECORDING");
+    event.setRecording(null);
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
+    assertEquals(0, requests.get());
+    event.setCaptureStatus("FAILED");
+    event.setCaptureError("RECORDING_CLOSE_UNCONFIRMED");
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    awaitSent(event.getUniqueId());
+    assertNull(row(event).getRecordingId());
+    assertTrue(contentType.get().startsWith("application/json"));
+    // A delayed replay of the earlier hangup must not reopen the recording.
+    event.setCaptureStatus("RECORDING");
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void existingJsonCreditCannotAcknowledgeAnUnstoredRecording() throws Exception {
+    var event = event("access-to-credit");
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    awaitSent(event.getUniqueId());
+    setCompletedRecording(event);
+    assertEquals(409, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals(1, requests.get());
+    assertNull(row(event).getRecordingSha256());
+  }
+
+  @Test
+  void existingLegacyCreditCannotAcknowledgeAnUnstoredRecording() throws Exception {
+    var event = event("access-to-credit");
+    event.setSchemaVersion(null);
+    assertEquals(200, postEvent(event).getStatusCode().value());
+    awaitSent(event.getUniqueId());
+    sql("UPDATE " + SCHEMA + ".telephony_call_lead_ingest_log"
+        + " SET schema_version = NULL, service_id = NULL, submission_type = NULL");
+    event.setSchemaVersion(2);
+    setCompletedRecording(event);
+    assertEquals(409, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.SENT, row(event).getProcessingStatus());
+    assertEquals(1, requests.get());
+    assertNull(row(event).getRecordingSha256());
+  }
+
+  @Test
+  void creditRecordingIsNotDowngradedAfterDeliveryHasBeenAttempted() throws Exception {
+    var event = creditRecording();
+    responseStatus.set(500);
+    assertEquals(502, upload(event, "test-secret").getStatusCode().value());
+    event.setCaptureStatus("FAILED");
+    event.setRecording(null);
+    assertEquals(409, postEvent(event).getStatusCode().value());
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row(event).getProcessingStatus());
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void creditRecordingRequiresFinalizedCaptureAndEnforcesAudioLimit() throws Exception {
+    var event = creditRecording();
+    event.setCaptureStatus("RECORDING");
+    assertEquals(400, upload(event, "test-secret").getStatusCode().value());
+    event.setCaptureStatus("COMPLETE");
+    var audio = WavRecordingValidatorTest.wav(10_000_000);
+    event.setRecording(WavRecordingValidatorTest.metadata(audio.length, 625.0));
+    assertEquals(413, upload(event, "test-secret", audio).getStatusCode().value());
+    assertEquals(0, requests.get());
+  }
+
+  @Test
+  void invalidGrievancePhoneIsRejectedBeforeClaimingDelivery() throws Exception {
+    var event = event("access-to-grievance");
+    event.setCallerNumber("+123456");
+    assertEquals(422, upload(event, "test-secret").getStatusCode().value());
+    assertEquals(0, requests.get());
+    var row = row(event);
+    assertEquals(CallLeadProcessingStatus.WAITING_FOR_RECORDING, row.getProcessingStatus());
+    assertNull(row.getClaimToken());
   }
 
   @Test
@@ -349,14 +558,22 @@ class LeadServiceIntegrationTest {
     event.setTimestamp(Instant.now().toString());
     event.setEventType("CALL_HANGUP");
     event.setIvrLanguage("AM");
-    if ("access-to-grievance".equals(service)) {
-      event.setRecordingId(event.getUniqueId());
-      event.setVoiceStatus("NO_SPEECH");
-      event.setFinishReason("SILENCE_TIMEOUT");
-      event.setCaptureStatus("COMPLETE");
-      event.setRecording(WavRecordingValidatorTest.metadata(16044, 1.0));
-    }
+    if ("access-to-grievance".equals(service)) setCompletedRecording(event);
     return event;
+  }
+
+  private CallEventRequest creditRecording() {
+    var event = event("access-to-credit");
+    setCompletedRecording(event);
+    return event;
+  }
+
+  private void setCompletedRecording(CallEventRequest event) {
+    event.setRecordingId(event.getUniqueId());
+    event.setVoiceStatus("NO_SPEECH");
+    event.setFinishReason("SILENCE_TIMEOUT");
+    event.setCaptureStatus("COMPLETE");
+    event.setRecording(WavRecordingValidatorTest.metadata(16044, 1.0));
   }
 
   private ResponseEntity<String> postEvent(CallEventRequest event) {

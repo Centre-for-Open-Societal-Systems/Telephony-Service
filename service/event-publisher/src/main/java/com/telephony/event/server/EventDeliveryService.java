@@ -30,6 +30,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
 /** Every accepted event is on disk before it enters the bounded HTTP work queue. */
@@ -84,6 +85,8 @@ public class EventDeliveryService {
                 channel.force(true);
             }
             moveReady(temporary, ready);
+            log.info("Call event persisted callId={} eventType={} serviceId={} submissionType={}",
+                    event.get("uniqueId"), event.get("eventType"), event.get("serviceId"), event.get("submissionType"));
             if (accepting.get()) submit(ready);
         } catch (IOException ex) {
             // This is a genuine capture failure: don't hide it behind a successful HTTP log.
@@ -119,9 +122,10 @@ public class EventDeliveryService {
 
     private void deliver(Path path) {
         String json;
+        JsonNode node;
         try {
             json = Files.readString(path, StandardCharsets.UTF_8);
-            JsonNode node = mapper.readTree(json);
+            node = mapper.readTree(json);
             if (node == null || !node.isObject() || !node.hasNonNull("eventType") || !node.hasNonNull("uniqueId")) {
                 throw new IOException("Spool entry is not a call event object");
             }
@@ -129,18 +133,27 @@ public class EventDeliveryService {
             log.error("Unreadable/malformed event spool entry {}; retaining for repair", path.getFileName(), ex);
             return;
         }
+        String callId = node.path("uniqueId").asText();
+        String eventType = node.path("eventType").asText();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             if (Thread.currentThread().isInterrupted()) return;
+            log.info("Delivering call event callId={} eventType={} attempt={}/{}",
+                    callId, eventType, attempt, maxAttempts);
             try {
                 var response = rest.postForEntity(url, new HttpEntity<>(json, headers), String.class);
                 if (!response.getStatusCode().is2xxSuccessful()) throw new IOException("Unexpected call-event response " + response.getStatusCode());
                 if (Files.deleteIfExists(path)) forceDirectory(spool);
+                log.info("Call event delivered callId={} eventType={} httpStatus={}",
+                        callId, eventType, response.getStatusCode().value());
                 return;
             } catch (Exception ex) {
-                log.warn("Call-event delivery attempt {}/{} failed for {}; retained on disk: {}",
-                        attempt, maxAttempts, path.getFileName(), ex.getMessage());
+                Integer status = ex instanceof RestClientResponseException responseError
+                        ? responseError.getStatusCode().value() : null;
+                log.warn("Call-event delivery failed callId={} eventType={} attempt={}/{} spool={} httpStatus={} errorType={}",
+                        callId, eventType, attempt, maxAttempts, path.getFileName(), status,
+                        ex.getClass().getSimpleName());
                 if (attempt < maxAttempts && retryDelayMs > 0) {
                     try { Thread.sleep(retryDelayMs); }
                     catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }

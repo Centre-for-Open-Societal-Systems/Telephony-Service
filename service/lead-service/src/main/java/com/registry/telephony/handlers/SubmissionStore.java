@@ -3,6 +3,7 @@ package com.registry.telephony.handlers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.registry.telephony.api.CallEventRequest;
+import com.registry.telephony.features.ServicePayloadMapper.RecordingPolicy;
 import com.registry.telephony.persistence.CallLeadIngestLog;
 import com.registry.telephony.persistence.CallLeadIngestLogRepository;
 import com.registry.telephony.persistence.CallLeadProcessingStatus;
@@ -35,7 +36,7 @@ public class SubmissionStore {
     this.transactions = transactions;
   }
 
-  public CallLeadIngestLog register(CallEventRequest event) {
+  public CallLeadIngestLog register(CallEventRequest event, RecordingPolicy recordingPolicy) {
     for (int attempt = 0; ; attempt++) {
       try {
         return transactions.execute(
@@ -45,7 +46,6 @@ public class SubmissionStore {
                 if (row.getSubmissionType() != null
                     && (!Objects.equals(row.getSubmissionType(), event.getSubmissionType())
                         || !Objects.equals(row.getServiceId(), event.getServiceId())
-                        || !Objects.equals(row.getRecordingId(), event.getRecordingId())
                         || !Objects.equals(
                             row.getNormalizedLeadPayload().path("phone_number").asText(),
                             event.getCallerNumber().trim())
@@ -54,26 +54,23 @@ public class SubmissionStore {
                             event.getCalledNumber() == null ? "" : event.getCalledNumber())))
                   throw new ResponseStatusException(
                       HttpStatus.CONFLICT, "Call identity or classification changed");
+                if (!Objects.equals(row.getRecordingId(), event.getRecordingId())) {
+                  if (canFallbackToJson(row, event, recordingPolicy)) {
+                    setSubmissionData(row, event);
+                    row.setUpdatedAt(Instant.now());
+                    return repository.saveAndFlush(row);
+                  }
+                  if (!isStaleRecordingEvent(row, event, recordingPolicy))
+                    throw new ResponseStatusException(
+                        HttpStatus.CONFLICT, "Call recording classification changed");
+                }
                 return row;
               }
               row = new CallLeadIngestLog();
               row.setCallUniqueId(event.getUniqueId());
               row.setCallLinkedId(event.getUniqueId());
               row.setIdempotencyKey(event.getUniqueId());
-              row.setSchemaVersion(event.getSchemaVersion());
-              row.setServiceId(event.getServiceId());
-              row.setSubmissionType(event.getSubmissionType());
-              row.setIvrLanguage(event.getIvrLanguage());
-              row.setCallbackReason(event.getCallbackReason());
-              row.setVoiceStatus(event.getVoiceStatus());
-              row.setFinishReason(event.getFinishReason());
-              row.setRecordingId(event.getRecordingId());
-              row.setRawEventSnapshot(mapper.valueToTree(event));
-              row.setNormalizedLeadPayload(payloads.create(event));
-              row.setProcessingStatus(
-                  event.getRecordingId() != null
-                      ? CallLeadProcessingStatus.WAITING_FOR_RECORDING
-                      : CallLeadProcessingStatus.RECEIVED);
+              setSubmissionData(row, event);
               return repository.saveAndFlush(row);
             });
       } catch (DataIntegrityViolationException ex) {
@@ -83,10 +80,55 @@ public class SubmissionStore {
     }
   }
 
+  private void setSubmissionData(CallLeadIngestLog row, CallEventRequest event) {
+    row.setSchemaVersion(event.getSchemaVersion());
+    row.setServiceId(event.getServiceId());
+    row.setSubmissionType(event.getSubmissionType());
+    row.setIvrLanguage(event.getIvrLanguage());
+    row.setCallbackReason(event.getCallbackReason());
+    row.setVoiceStatus(event.getVoiceStatus());
+    row.setFinishReason(event.getFinishReason());
+    row.setRecordingId(event.getRecordingId());
+    row.setRawEventSnapshot(mapper.valueToTree(event));
+    row.setNormalizedLeadPayload(payloads.create(event));
+    row.setProcessingStatus(
+        event.getRecordingId() != null
+            ? CallLeadProcessingStatus.WAITING_FOR_RECORDING
+            : CallLeadProcessingStatus.RECEIVED);
+  }
+
+  private static boolean canFallbackToJson(
+      CallLeadIngestLog row, CallEventRequest event, RecordingPolicy policy) {
+    // A hangup observed before recording finalization can be followed by a
+    // capture failure. Only switch an unclaimed, unfinished optional recording.
+    return policy == RecordingPolicy.OPTIONAL
+        && row.getRecordingId() != null
+        && event.getRecordingId() == null
+        && "FAILED".equals(event.getCaptureStatus())
+        && row.getProcessingStatus() == CallLeadProcessingStatus.WAITING_FOR_RECORDING
+        && row.getRecordingSha256() == null
+        && row.getClaimToken() == null
+        && row.getNormalizedLeadPayload() != null
+        && "RECORDING".equals(row.getNormalizedLeadPayload().path("captureStatus").asText());
+  }
+
+  private static boolean isStaleRecordingEvent(
+      CallLeadIngestLog row, CallEventRequest event, RecordingPolicy policy) {
+    return policy == RecordingPolicy.OPTIONAL
+        && row.getRecordingId() == null
+        && event.getRecordingId() != null
+        && "RECORDING".equals(event.getCaptureStatus())
+        && row.getNormalizedLeadPayload() != null
+        && "FAILED".equals(row.getNormalizedLeadPayload().path("captureStatus").asText());
+  }
+
   public DispatchClaim claim(UUID id, boolean multipart, String digest, JsonNode finalPayload) {
     return transactions.execute(
         tx -> {
           CallLeadIngestLog row = repository.lockById(id).orElseThrow();
+          if (multipart && (row.getRecordingId() == null || digest == null))
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Call has no registered recording");
           if (digest != null
               && row.getRecordingSha256() != null
               && finalPayload != null
@@ -94,9 +136,7 @@ public class SubmissionStore {
             throw new ResponseStatusException(
                 HttpStatus.CONFLICT, "Recording metadata changed for an existing id");
           if (row.getProcessingStatus() == CallLeadProcessingStatus.SENT) {
-            if (digest != null
-                && row.getRecordingSha256() != null
-                && !digest.equals(row.getRecordingSha256()))
+            if (multipart && !digest.equals(row.getRecordingSha256()))
               throw new ResponseStatusException(
                   HttpStatus.CONFLICT, "Recording bytes changed for an existing id");
             return new DispatchClaim(

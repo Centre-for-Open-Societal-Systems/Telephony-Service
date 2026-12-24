@@ -1,48 +1,51 @@
 package com.registry.telephony.features.grievance;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.registry.telephony.config.TelephonyProperties;
-import java.io.IOException;
-import java.io.InputStream;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.core.io.AbstractResource;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
+import com.registry.telephony.features.RecordingDelivery;
+import com.registry.telephony.features.StoredAudioReceipt;
+import com.registry.telephony.job.RecordingMultipartClient;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Sends audio to the grievance creation endpoint using its documented form fields. */
 @Component
-public class GrievanceRegistryClient {
+@Slf4j
+public class GrievanceRegistryClient implements RecordingDelivery {
   private static final long MAX_AUDIO_BYTES = 10_000_000L;
   private static final PhoneNumberUtil PHONES = PhoneNumberUtil.getInstance();
 
   private final TelephonyProperties.GrievanceRegistry settings;
-  private final RestTemplate rest;
+  private final RecordingMultipartClient multipart;
   private final ObjectMapper json;
 
   public GrievanceRegistryClient(
       TelephonyProperties properties,
-      @Qualifier("recordingRestTemplate") RestTemplate rest,
+      RecordingMultipartClient multipart,
       ObjectMapper json) {
     this.settings = properties.getGrievanceRegistry();
-    this.rest = rest;
+    this.multipart = multipart;
     this.json = json;
   }
 
+  @Override
+  public String serviceId() {
+    return GrievancePayloadMapper.SERVICE_ID;
+  }
+
+  @Override
   public boolean configured() {
     return settings.getUrl() != null && !settings.getUrl().isBlank();
   }
 
+  @Override
   public void validateSize(long size) {
     if (size > MAX_AUDIO_BYTES) {
       throw new ResponseStatusException(
@@ -50,7 +53,13 @@ public class GrievanceRegistryClient {
     }
   }
 
-  public Form form(JsonNode payload) {
+  @Override
+  public PreparedRecording prepare(JsonNode payload) {
+    Form form = form(payload);
+    return (recording, leadId) -> post(form, recording, leadId);
+  }
+
+  private Form form(JsonNode payload) {
     try {
       var number = PHONES.parse(payload.path("phone_number").asText(), settings.getDefaultRegion());
       if (PHONES.isPossibleNumber(number)) {
@@ -67,73 +76,24 @@ public class GrievanceRegistryClient {
         HttpStatus.UNPROCESSABLE_ENTITY, "Caller number cannot be split into a country code and local number");
   }
 
-  public String post(Form form, MultipartFile recording, String leadId) {
+  private String post(Form form, MultipartFile recording, String leadId) {
     var parts = new LinkedMultiValueMap<String, Object>();
     parts.add("phone_number", form.phoneNumber());
     parts.add("country_code", form.countryCode());
     parts.add("description", form.description());
     parts.add("timestamp", form.timestamp());
 
-    var fileHeaders = new HttpHeaders();
-    fileHeaders.setContentType(MediaType.parseMediaType("audio/wav"));
-    var wav = new AbstractResource() {
-      @Override
-      public String getDescription() {
-        return "Request-scoped grievance recording";
-      }
-
-      @Override
-      public InputStream getInputStream() throws IOException {
-        return recording.getInputStream();
-      }
-
-      @Override
-      public long contentLength() {
-        return recording.getSize();
-      }
-
-      @Override
-      public String getFilename() {
-        return leadId + ".wav";
-      }
-    };
-    parts.add("file", new HttpEntity<>(wav, fileHeaders));
-
-    var headers = new HttpHeaders();
-    headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-    headers.set("Idempotency-Key", leadId);
-    String keyHeader = settings.getApiKeyHeader();
-    String keyValue = settings.getApiKeyValue();
-    if (keyHeader != null && !keyHeader.isBlank() && keyValue != null && !keyValue.isBlank()) {
-      headers.set(keyHeader, keyValue);
-    }
-
-    var reply = rest.postForEntity(settings.getUrl(), new HttpEntity<>(parts, headers), String.class);
+    var reply = multipart.post(settings, parts, recording, leadId);
     String body = reply.getBody();
-    if (!reply.getStatusCode().is2xxSuccessful() || body == null || !storedAudio(body)) {
+    JsonNode receipt = StoredAudioReceipt.parse(json, body, "grievanceId");
+    if (!reply.getStatusCode().is2xxSuccessful() || receipt == null) {
       throw new IllegalStateException("Grievance API did not return a stored-audio receipt");
     }
+    log.info("Grievance API acknowledged callId={} httpStatus={} grievanceId={} audioBytes={}",
+        leadId, reply.getStatusCode().value(), receipt.path("grievanceId").asText(),
+        receipt.path("audio_size").asLong());
     return body;
   }
 
-  private boolean storedAudio(String body) {
-    try {
-      JsonNode document = json.readTree(body);
-      if (document == null) return false;
-      JsonNode result = document.path("result");
-      return nonblankText(result, "grievanceId")
-          && nonblankText(result, "audio_object_key")
-          && nonblankText(result, "audio_url")
-          && result.path("audio_size").asLong(0) > 0;
-    } catch (JsonProcessingException e) {
-      return false;
-    }
-  }
-
-  private static boolean nonblankText(JsonNode node, String key) {
-    JsonNode value = node.path(key);
-    return value.isTextual() && !value.textValue().isBlank();
-  }
-
-  public record Form(String phoneNumber, String countryCode, String description, String timestamp) {}
+  private record Form(String phoneNumber, String countryCode, String description, String timestamp) {}
 }

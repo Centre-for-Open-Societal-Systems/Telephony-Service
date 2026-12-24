@@ -82,8 +82,9 @@ class InboundEslConnectionTest {
             AtomicInteger events = new AtomicInteger();
             InboundEslConnection connection = new InboundEslConnection("127.0.0.1", server.getLocalPort(), "secret", 1000, 80, h -> events.incrementAndGet());
             connection.start();
-            await(connection::needsReplacement);
-            assertFalse(connection.isReady());
+            // The watchdog can detect staleness before the reader closes the
+            // socket. Wait for both outcomes before checking event delivery.
+            await(() -> connection.needsReplacement() && !connection.isReady());
             assertEquals(0, events.get());
             connection.close(); release.countDown(); peer.join(1000);
             assertNull(failure.get());

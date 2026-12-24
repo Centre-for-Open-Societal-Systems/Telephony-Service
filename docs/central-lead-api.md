@@ -6,6 +6,7 @@ same origin.
 | IVR selection | Central request | Configuration |
 |---|---|---|
 | Access to Credit | `POST /leads/v1/initiate` with JSON | `LEAD_REGISTRY_URL` |
+| Access to Credit (recording) | `POST /leads/v1/initiate` with multipart form data | `LEAD_REGISTRY_URL` |
 | Access to Grievance | `POST /grievance/v1/create` with multipart form data | `GRIEVANCE_REGISTRY_URL` |
 
 The JSON route also carries the existing `CALLBACK_REQUEST` for callers who did
@@ -14,10 +15,48 @@ callback. The earlier Leads API's credit webhook does not demonstrate separate
 callback handling.
 
 When authentication is required, configure
-`LEAD_REGISTRY_API_KEY_HEADER` and `LEAD_REGISTRY_API_KEY_VALUE` for JSON leads,
+`LEAD_REGISTRY_API_KEY_HEADER` and `LEAD_REGISTRY_API_KEY_VALUE` for JSON leads
+and recorded credit requests,
 or `GRIEVANCE_REGISTRY_API_KEY_HEADER` and `GRIEVANCE_REGISTRY_API_KEY_VALUE`
 for grievances. The recordings endpoint inside Telephony uses its own bearer
 token configured through `RECORDING_UPLOAD_TOKEN`.
+
+## Recorded credit requests
+
+The multipart credit contract below is the proposed extension for the central
+Leads API. Verify it with the receiving team before enabling credit recording
+in the IVR (`CREDIT_RECORDING_ENABLED=true` on FreeSWITCH).
+
+The credit endpoint accepts JSON for requests without a completed recording
+and multipart for completed recordings. The call retains the existing
+`CREDIT_REQUEST` and `access-to-credit` identities.
+
+| Multipart part | Value |
+|---|---|
+| `metadata` | The normal credit JSON payload with `Content-Type: application/json`, including `recordingId`, `captureStatus`, `voiceStatus`, `finishReason`, and the `recording` descriptor |
+| `file` | The finalized binary WAV with `Content-Type: audio/wav` |
+
+An example stored-audio response for credit is:
+
+```json
+{
+  "result": {
+    "leadId": "credit-lead-123",
+    "audio_object_key": "credit-audio/credit-lead-123.wav",
+    "audio_url": "https://example.test/credit-audio/credit-lead-123.wav",
+    "audio_size": 16044
+  }
+}
+```
+
+Credit recording delivery requires a successful HTTP response with those
+receipt fields and a positive audio size. The receiver should deduplicate by
+`Idempotency-Key` and return the stored-audio receipt on retries.
+A completed silent WAV is sent with `NO_SPEECH`. A failed capture is submitted
+using the JSON credit path, with `captureStatus=FAILED` and the capture error
+when available. Once a completed recording is awaiting delivery, Telephony
+retains the source audio and retries the multipart request. The proposed
+audio limit is 10 MB (10,000,000 bytes), matching the grievance intake limit.
 
 ## Recorded grievances
 

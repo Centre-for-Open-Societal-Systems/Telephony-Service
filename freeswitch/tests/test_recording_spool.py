@@ -97,3 +97,20 @@ class PromptValidationTest(unittest.TestCase):
             self.assertEqual(len(inspect(root)["invalid"]), 1)
             write_silent_audio(path)
             self.assertTrue(inspect(root)["ready"])
+
+    def test_feature_prompts_are_required_when_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "assets.json").write_text(json.dumps({
+                "required": [{"path": "credit.wav", "text": "Credit prompt",
+                              "requiredWhen": "CREDIT_RECORDING_ENABLED"}]
+            }))
+            with patch.dict("os.environ", {"CREDIT_RECORDING_ENABLED": "false"}):
+                self.assertTrue(inspect(root)["ready"])
+            with patch.dict("os.environ", {"CREDIT_RECORDING_ENABLED": "true"}):
+                self.assertEqual(len(inspect(root)["missing"]), 1)
+                self.assertFalse(inspect(root)["ready"])
+                (root / "credit.wav").write_bytes(b"invalid audio")
+                self.assertEqual(len(inspect(root)["invalid"]), 1)
+                write_silent_audio(root / "credit.wav")
+                self.assertTrue(inspect(root)["ready"])

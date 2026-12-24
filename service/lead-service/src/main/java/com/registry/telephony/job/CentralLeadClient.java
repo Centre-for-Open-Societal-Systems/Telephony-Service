@@ -2,6 +2,7 @@ package com.registry.telephony.job;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.registry.telephony.config.TelephonyProperties;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +13,7 @@ import org.springframework.web.client.RestTemplate;
 
 /** JSON submissions to the central Leads API. */
 @Component
+@Slf4j
 public class CentralLeadClient {
   private final TelephonyProperties properties;
   private final RestTemplate rest;
@@ -37,6 +39,7 @@ public class CentralLeadClient {
             new HttpEntity<>(metadata, headers),
             String.class);
     requireSuccess(response);
+    log.info("Lead API acknowledged callId={} httpStatus={}", leadId, response.getStatusCode().value());
     return response.getBody();
   }
 

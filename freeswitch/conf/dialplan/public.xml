@@ -6,8 +6,8 @@
         <action application="lua" data="/opt/telephony/ivr/main.lua"/>
       </condition>
     </extension>
-    <extension name="grievance_recording_finished">
-      <condition field="destination_number" expression="^ivr_grievance_finish$">
+    <extension name="recording_finished">
+      <condition field="destination_number" expression="^ivr_recording_finish$">
         <action application="lua" data="/opt/telephony/ivr/finalize_recording.lua"/>
       </condition>
     </extension>
